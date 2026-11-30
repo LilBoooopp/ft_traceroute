@@ -6,12 +6,6 @@ RM   = rm -rf
 FLAGS = -Werror -Wextra -Wall -g -I$(INC) #-fsanitize=address
 MAKE := make --no-print-directory
 
-#────────────────────────────  LIBFT SECTION  ────────────────────────────────#
-LIBFT_A   = libft.a
-LIBFT_DIR = libft/
-LIBFT     = $(addprefix $(LIBFT_DIR), $(LIBFT_A))
-PRINTF    = $(addprefix $(PRINTF_DIR), $(PRINTF_A))
-
 #--------------------------------------SOURCES---------------------------------#
 SRC_DIR = src/
 SRC_SRC =  \
@@ -43,7 +37,7 @@ WHITE='\033[37m'
 BOLD='\033[1m'
 
 #────────────────────────────────  RULES  ─────────────────────────────────────#
-all: reset_counter $(OBJ_DIR) $(LIBFT) $(NAME)
+all: reset_counter $(OBJ_DIR) $(NAME)
 
 reset_counter:
 	@rm -f .counter
@@ -53,13 +47,8 @@ $(OBJ_DIR):
 	@mkdir -p $(OBJ_DIR)
 	@printf $(BOLD)$(MAGENTA)"Objects directory created\n"$(NONE)
 
-$(LIBFT):
-	@git submodule update --init --recursive
-	@printf $(CURSIVE)$(GRAY)"🔧 Making libft...\n"$(NONE)
-	@$(MAKE) -C $(LIBFT_DIR)
-
 $(NAME): $(OBJECTS)
-	@$(CC) $(FLAGS) $(OBJECTS) $(LIBFT) $(PRINTF) -o $(NAME)
+	@$(CC) $(FLAGS) $(OBJECTS) -o $(NAME)
 	@printf "\033[1;32m\n✅ $(NAME) successfully compiled!\n\033[0m"
 	@rm .counter
 
@@ -86,17 +75,15 @@ clean:
 	@printf $(CURSIVE)$(GRAY)" -> Cleaning object files..\n"$(NONE)
 	@$(RM) $(OBJ_DIR)
 	@$(RM) .counter
-	@$(MAKE) -C $(LIBFT_DIR) clean
 
 fclean: clean
 	@printf $(CURSIVE)$(GRAY)" -> Removing $(NAME)\n"$(NONE)
 	@$(RM) $(NAME)
-	@$(MAKE) -C $(LIBFT_DIR) fclean
 
 re: fclean all
 
-bonus:
+bonus: all
 	@printf $(CURSIVE)$(GRAY)" - Compiling bonus $(NAME)...\n"$(NONE)
-	@printf $(GREEN)"- Compiled -"$(NONE)
+	@printf $(GREEN)"- Compiled -\n"$(NONE)
 
 .PHONY: all clean fclean re bonus reset_counter

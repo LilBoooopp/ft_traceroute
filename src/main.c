@@ -258,6 +258,7 @@ int main(int argc, char **argv)
     if (args.source)
         bind_source(sock, args.source);
     set_socket_timeout(sock, args.wait_time);
+   	memset(&reply_addr, 0, sizeof(reply_addr));
 
     for (int ttl = args.first_ttl; ttl <= args.max_hops; ttl++)
     {
