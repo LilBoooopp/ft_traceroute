@@ -16,6 +16,12 @@
 typedef struct s_args {
     char                *hostname;
     struct sockaddr_in  dest;
+    int max_hops;
+    int nqueries;
+    int tos;
+    int first_ttl;
+    int wait_time;
+    char *source;
 }   t_args;
 
 t_args  parse_args(int argc, char **argv);

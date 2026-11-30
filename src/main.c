@@ -17,6 +17,10 @@
 void print_help(void)
 {
     printf("Usage: ft_traceroute [--help] <destination>\n");
+    printf("  -m max_hops    Set max number of hops (default 30)\n");
+    printf("  -q nqueries    Set number of probes per hop (default 3)\n");
+    printf("  -t tos         Set type of service bytes (default 0)\n");
+    printf("  -f first_ttl   Start from first_ttl hops (default 1)\n");
 }
 
 unsigned short checksum(void *buf, int len)
@@ -41,18 +45,80 @@ t_args parse_args(int argc, char **argv)
     t_args args;
 
     memset(&args, 0, sizeof(t_args));
-    if (argc < 2)
+    args.max_hops = MAX_HOPS;
+    args.nqueries = 3;
+    args.tos = 0;
+    args.first_ttl = 1;
+    args.wait_time = 3;
+    args.source = NULL;
+    for (int i = 1; i < argc; i++)
+    {
+        if (strcmp(argv[i], "--help") == 0)
+        {
+            print_help();
+            exit(0);
+        }
+        else if (strcmp(argv[i], "-m") == 0)
+        {
+            if (i + 1 >= argc)
+            {
+                fprintf(stderr, "ft_traceroute: -m requires a value\n");
+                exit(1);
+            }
+            args.max_hops = atoi(argv[++i]);
+        }
+        else if (strcmp(argv[i], "-q") == 0)
+        {
+            if (i + 1 >= argc)
+            {
+                fprintf(stderr, "ft_traceroute: -q requires a value\n");
+                exit(1);
+            }
+            args.nqueries = atoi(argv[++i]);
+        }
+        else if (strcmp(argv[i], "-t") == 0)
+        {
+            if (i + 1 >= argc)
+            {
+                fprintf(stderr, "ft_traceroute: -t requires a value\n");
+                exit(1);
+            }
+            args.tos = atoi(argv[++i]);
+        }
+        else if (strcmp(argv[i], "-f") == 0)
+        {
+            if (i + 1 >= argc)
+            {
+                fprintf(stderr, "ft_traceroute: -f requires a value\n");
+                exit(1);
+            }
+            args.first_ttl = atoi(argv[++i]);
+        }
+        else if (strcmp(argv[i], "-w") == 0) {
+            if (i + 1 >= argc)
+            {
+                fprintf(stderr, "ft_traceroute: -w requires a value\n");
+                exit(1);
+            }
+            args.wait_time = atoi(argv[++i]);
+        }
+        else if (strcmp(argv[i], "-s") == 0) {
+            if (i + 1 >= argc)
+            {
+                fprintf(stderr, "ft_traceroute: -s requires a value\n");
+                exit(1);
+            }
+            args.source = argv[++i];
+        }
+        else if (argv[i][0] != '-')
+            args.hostname = argv[i];
+    }
+    if (!args.hostname)
     {
         printf("ft_traceroute: missing destination\n");
         print_help();
         exit(1);
     }
-    if (strcmp(argv[1], "--help") == 0)
-    {
-        print_help();
-        exit(0);
-    }
-    args.hostname = argv[1];
     return (args);
 }
 
@@ -75,6 +141,30 @@ void resolve_hostname(t_args *args)
     memcpy(&args->dest, res->ai_addr, sizeof(args->dest));
     freeaddrinfo(res);
 }
+
+static void bind_source(int sock, char *source)
+{
+    struct sockaddr_in addr;
+    struct addrinfo hints;
+    struct addrinfo *res;
+
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_RAW;
+    if (getaddrinfo(source, NULL, &hints, &res) != 0)
+    {
+        fprintf(stderr, "ft_traceroute: cannot resolve source %s\n", source);
+        exit(1);
+    }
+    memcpy(&addr, res->ai_addr, sizeof(addr));
+    freeaddrinfo(res);
+    if (bind(sock, (struct sockaddr *)&addr, sizeof(addr)) < 0)
+    {
+        perror("ft_traceroute: bind");
+        exit(1);
+    }
+}
+
 int create_socket(void)
 {
     int sock;
@@ -97,10 +187,11 @@ void set_socket_timeout(int sock, int seconds)
     setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 }
 
-void send_probe(int sock, struct sockaddr_in *dest, int ttl)
+void send_probe(int sock, struct sockaddr_in *dest, int ttl, int tos)
 {
     struct icmphdr icmp;
 
+    setsockopt(sock, IPPROTO_IP, IP_TOS, &tos, sizeof(tos));
     setsockopt(sock, IPPROTO_IP, IP_TTL, &ttl, sizeof(ttl));
     
     memset(&icmp, 0, sizeof(icmp));
@@ -162,23 +253,26 @@ int main(int argc, char **argv)
 
     args = parse_args(argc, argv);
     resolve_hostname(&args);
-    printf("ft_traceroute to %s (%s), %d hops max\n", args.hostname, inet_ntoa(args.dest.sin_addr), MAX_HOPS);
+    printf("ft_traceroute to %s (%s), %d hops max\n", args.hostname, inet_ntoa(args.dest.sin_addr), args.max_hops);
     sock = create_socket();
-    set_socket_timeout(sock, 3);
+    if (args.source)
+        bind_source(sock, args.source);
+    set_socket_timeout(sock, args.wait_time);
+   	memset(&reply_addr, 0, sizeof(reply_addr));
 
-    for (int ttl = 1; ttl <= MAX_HOPS; ttl++)
+    for (int ttl = args.first_ttl; ttl <= args.max_hops; ttl++)
     {
         printf("%2d ", ttl);
-        for (int probe = 0; probe < 3; probe++)
+        for (int probe = 0; probe < args.nqueries; probe++)
         {
             struct timeval start, end;
             gettimeofday(&start, NULL);
-            send_probe(sock, &args.dest, ttl);
+            send_probe(sock, &args.dest, ttl, args.tos);
             type = recv_probe(sock, &reply_addr);
             while (type == -1)
             {
                 gettimeofday(&end, NULL);
-                if (elapsed_ms(&start, &end) > 3000.0)
+                if (elapsed_ms(&start, &end) > args.wait_time * 1000.0)
                 {
                     type = -2;
                     break;
